@@ -1,4 +1,4 @@
-import { analyzeFrame } from '../src/webview/frameSpectrum';
+import { analyzeFrame, popupPosition } from '../src/webview/frameSpectrum';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaults, validSettings } from '../src/frameSettings';
@@ -103,4 +103,16 @@ test('short and partial frames use their actual duration and respect source band
   assert.equal(last.columns.length, 1);
   assert.ok(last.columns[0].some(v => v > 0));
   assert.equal(analyzeFrame(pcm, 16000, .00001, .00002), null);
+});
+
+test('hover preview flips at viewport edges and stays inside a narrow editor', () => {
+  assert.deepEqual(popupPosition(10, 20, 380, 230, 900, 700), { left: 26, top: 36 });
+  assert.deepEqual(popupPosition(885, 640, 380, 230, 900, 700), { left: 489, top: 394 });
+  for (const x of [0, 100, 280]) {
+    for (const y of [0, 210, 420]) {
+      const { left, top } = popupPosition(x, y, 268, 230, 280, 420);
+      assert.equal(left, 6);
+      assert.ok(top >= 6 && top + 230 <= 414);
+    }
+  }
 });

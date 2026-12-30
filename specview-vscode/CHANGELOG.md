@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.7
+
+- Replaced the bottom panel with a compact frame spectrogram on hover over waveforms and spectrograms.
+- The preview follows the hovered channel and time without changing playback or the selection.
+
 ## 0.2.6
 
 - The frame panel now shows a color spectrogram with time and frequency cursors.

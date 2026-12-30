@@ -1,4 +1,4 @@
-import { frameRange, settings } from './frames';
+import { frameAt, frameRange, settings } from './frames';
 import { createColumn, writeColumn } from './spectrogram';
 import type { Track } from './types';
 
@@ -25,7 +25,7 @@ export function analyzeFrame(samples: Float32Array, rate: number, start: number,
 }
 
 type FrameData = NonNullable<ReturnType<typeof analyzeFrame>>;
-type Cursor = { x: number; y: number };
+type Cursor = { x: number; y: number | null };
 
 function renderFrame(data: FrameData) {
   const bitmap = document.createElement('canvas');
@@ -38,11 +38,11 @@ function renderFrame(data: FrameData) {
   return { bitmap, durationMs: data.durationMs, maxHz: data.maxHz };
 }
 
-const left = 66, right = 28, top = 14, bottom = 26;
+const left = 61, right = 17, top = 12, bottom = 23;
 const ms = (v: number) => Number(v.toFixed(3)) + ' ms';
 
 function draw(canvas: HTMLCanvasElement, data: ReturnType<typeof renderFrame> | null,
-              cursor: Cursor | null, readout: HTMLElement) {
+              cursor: Cursor) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const width = w - left - right, height = h - top - bottom;
   if (width < 1 || height < 1) return;
@@ -54,9 +54,8 @@ function draw(canvas: HTMLCanvasElement, data: ReturnType<typeof renderFrame> | 
   ctx.clearRect(0, 0, w, h);
   ctx.font = '11px Consolas, monospace';
   ctx.fillStyle = '#b7cada';
-  readout.hidden = true;
   if (!data) {
-    ctx.fillText('Choose a frame containing 1 to 1,048,576 samples.', left, h / 2);
+    ctx.fillText('Frame requires 1 to 1,048,576 samples.', 12, h / 2, w - 24);
     return;
   }
 
@@ -72,7 +71,7 @@ function draw(canvas: HTMLCanvasElement, data: ReturnType<typeof renderFrame> | 
     ctx.lineTo(w - right, y);
     ctx.fillText(Math.round(maxHz * i / rows) + (i === rows ? ' Hz' : ''), left - 8, y + 4);
   }
-  const ticks = width >= 720 ? 8 : width >= 360 ? 4 : width >= 180 ? 2 : 1;
+  const ticks = width >= 280 && durationMs < 1000 ? 4 : width >= 160 ? 2 : 1;
   for (let i = 0; i <= ticks; i++) {
     const x = left + width * i / ticks;
     ctx.moveTo(x, top);
@@ -82,90 +81,116 @@ function draw(canvas: HTMLCanvasElement, data: ReturnType<typeof renderFrame> | 
   }
   ctx.stroke();
 
-  if (!cursor || cursor.x < left || cursor.x > w - right || cursor.y < top || cursor.y > h - bottom) return;
-  const { x, y } = cursor;
+  // The pointer stays on the source lane. A waveform has no frequency axis.
+  const x = left + cursor.x * width;
   ctx.strokeStyle = '#e5f4ff';
   ctx.beginPath();
   ctx.moveTo(x, top);
   ctx.lineTo(x, h - bottom);
-  ctx.moveTo(left, y);
-  ctx.lineTo(w - right, y);
+  if (cursor.y !== null) {
+    const y = top + cursor.y * height;
+    ctx.moveTo(left, y);
+    ctx.lineTo(w - right, y);
+  }
   ctx.stroke();
-  readout.hidden = false;
-  readout.textContent = ms(durationMs * (x - left) / width) + ' · ' +
-    Math.round(maxHz * (h - bottom - y) / height) + ' Hz';
-  readout.style.left = Math.max(0, x > w / 2 ? x - readout.offsetWidth - 10 : x + 10) + 'px';
 }
 
-export function initSpectrum(chooseChannel: (index: number) => void) {
+export function popupPosition(x: number, y: number, w: number, h: number, vw: number, vh: number) {
+  const gap = 16, edge = 6;
+  const clamp = (v: number, max: number) => Math.max(edge, Math.min(v, max - edge));
+  const px = x + gap + w <= vw - edge ? x + gap : x - gap - w >= edge ? x - gap - w : x - w / 2;
+  const py = y + gap + h <= vh - edge ? y + gap : y - gap - h;
+  return { left: clamp(px, vw - w), top: clamp(py, vh - h) };
+}
+
+interface Hover {
+  lane: HTMLElement;
+  track: Track;
+  channel: number;
+  x: number;
+  y: number;
+}
+
+export function initSpectrum() {
   const panel = document.getElementById('frame-spectrum')!;
   const canvas = document.getElementById('spectrum-canvas') as HTMLCanvasElement;
   const readout = document.getElementById('spectrum-readout')!;
   const name = document.getElementById('spectrum-track')!;
   const time = document.getElementById('spectrum-time')!;
-  const info = document.getElementById('spectrum-analysis')!;
-  const channel = document.getElementById('spectrum-channel') as HTMLSelectElement;
-  let cursor: Cursor | null = null;
+  const channelLabel = document.getElementById('spectrum-channel')!;
+  let hover: Hover | null = null;
+  let pending = 0;
+  let key = '';
   let spectrum: ReturnType<typeof renderFrame> | null = null;
-  let key = '', viewKey = '';
-  let marked: HTMLElement[] = [];
-  const paint = () => { if (!panel.hidden) draw(canvas, spectrum, cursor, readout); };
-  new ResizeObserver(paint).observe(canvas);
-  canvas.addEventListener('pointermove', e => {
-    const rect = canvas.getBoundingClientRect();
-    cursor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    paint();
-  });
-  canvas.addEventListener('pointerleave', () => { cursor = null; paint(); });
-  channel.addEventListener('change', () => {
-    chooseChannel(channel.selectedIndex);
-    channel.blur();
-  });
 
-  return (t: Track | undefined, index: number) => {
-    if (!settings.spectrum || !t?.loaded) {
-      if (panel.hidden) return;
-      panel.hidden = true;
-      for (const lane of marked) lane.classList.remove('spectrum-frame');
-      marked = [];
-      cursor = null;
-      spectrum = null;
-      key = viewKey = '';
-      return;
+  function hide() {
+    if (!hover) return;
+    cancelAnimationFrame(pending);
+    pending = 0;
+    hover.lane.classList.remove('spectrum-frame');
+    hover = null;
+    panel.hidden = true;
+  }
+
+  function paint() {
+    pending = 0;
+    if (!hover) return;
+    const { lane, track, channel, x, y } = hover;
+    const rect = lane.getBoundingClientRect();
+    const span = track.viewEnd - track.viewStart;
+    if (!settings.spectrum || !track.loaded || !lane.isConnected || !rect.width || !rect.height ||
+        span <= 0 || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return hide();
+
+    const seconds = track.viewStart + span * (x - rect.left) / rect.width;
+    const index = frameAt(seconds, track.duration, settings.frameMs);
+    const { start, end } = frameRange(index, track.duration, settings.frameMs);
+    const nextKey = [track.id, channel, index, settings.frameMs].join('/');
+    if (key !== nextKey) {
+      key = nextKey;
+      name.textContent = track.name;
+      channelLabel.textContent = track.isMulti ? 'Ch ' + (channel + 1) : '';
+      time.textContent = 'Frame ' + index + ' · ' + Number((start * 1000).toFixed(3)) + '–' + ms(end * 1000);
+      const data = analyzeFrame(track.buffer.getChannelData(channel), track.buffer.sampleRate,
+        start, end, track.nyquist);
+      spectrum = data && renderFrame(data);
     }
-    const ch = t.activeCh ?? 0;
-    const nextKey = [t.id, ch, index, settings.frameMs].join('/');
-    const nextView = [nextKey, t.viewStart, t.viewEnd].join('/');
-    if (nextView === viewKey) return;
-    viewKey = nextView;
-    const { start, end } = frameRange(index, t.duration, settings.frameMs);
-    for (const lane of marked) lane.classList.remove('spectrum-frame');
-    const lane = t.chViews[ch] ?? t;
-    marked = [lane.wrapper, lane.waveformWrapper].filter((el): el is HTMLElement => !!el);
-    const span = t.viewEnd - t.viewStart;
-    if (span > 0 && start < t.viewEnd && end > t.viewStart) {
-      for (const el of marked) {
-        el.style.setProperty('--frame-left', (start - t.viewStart) * 100 / span + '%');
-        el.style.setProperty('--frame-width', (end - start) * 100 / span + '%');
-        el.classList.add('spectrum-frame');
-      }
-    }
-    if (key === nextKey) return;
-    key = nextKey;
+    lane.style.setProperty('--frame-left', (start - track.viewStart) * 100 / span + '%');
+    lane.style.setProperty('--frame-width', (end - start) * 100 / span + '%');
+    lane.classList.add('spectrum-frame');
+
+    const rel = Math.max(0, Math.min(end - start, seconds - start));
+    const row = lane.classList.contains('spec-wrapper') ? (y - rect.top) / rect.height : null;
+    readout.textContent = spectrum ? '+' + ms(rel * 1000) +
+      (row === null ? '' : ' · ' + Math.round((1 - row) * spectrum.maxHz) + ' Hz') : '';
     panel.hidden = false;
-    name.textContent = name.title = t.name;
-    const count = t.buffer.numberOfChannels;
-    if (channel.options.length !== count) {
-      channel.replaceChildren();
-      for (let i = 0; i < count; i++) channel.add(new Option('Ch ' + (i + 1)));
-    }
-    channel.hidden = count === 1;
-    channel.selectedIndex = ch;
-    time.textContent = 'Frame ' + index + ' · ' + Number((start * 1000).toFixed(3)) +
-      '–' + Number((end * 1000).toFixed(3)) + ' ms';
-    const data = analyzeFrame(t.buffer.getChannelData(ch), t.buffer.sampleRate, start, end, t.nyquist);
-    spectrum = data && renderFrame(data);
-    info.textContent = data ? 'Window ' + ms(data.windowMs) + ' · Hop ' + ms(data.hopMs) : '';
-    paint();
-  };
+    const pos = popupPosition(x, y, panel.offsetWidth, panel.offsetHeight, window.innerWidth, window.innerHeight);
+    panel.style.left = pos.left + 'px';
+    panel.style.top = pos.top + 'px';
+    draw(canvas, spectrum, { x: rel / (end - start), y: row });
+  }
+
+  function refresh() {
+    if (hover && !pending) pending = requestAnimationFrame(paint);
+  }
+
+  function bind(lane: HTMLElement, track: Track, channel = 0) {
+    lane.addEventListener('pointermove', e => {
+      if (!settings.spectrum || !track.loaded || e.buttons || e.pointerType === 'touch') return hide();
+      if (hover && hover.lane !== lane) hide();
+      hover = { lane, track, channel, x: e.clientX, y: e.clientY };
+      refresh();
+    });
+    lane.addEventListener('pointerleave', hide);
+    lane.addEventListener('pointercancel', hide);
+  }
+
+  window.addEventListener('pointerdown', hide, true);
+  window.addEventListener('scroll', hide, true);
+  window.addEventListener('blur', hide);
+  window.addEventListener('resize', hide);
+  document.addEventListener('visibilitychange', hide);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' || e.key === 'Delete' || e.key === 'Backspace') hide();
+  });
+  return { bind, hide, refresh };
 }

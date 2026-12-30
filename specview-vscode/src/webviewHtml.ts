@@ -76,7 +76,7 @@ export function getWebviewHtml(
     <button class="btn" id="frame-reset" type="button" title="Reset frame and STFT settings">Reset</button>
   </form>
   <div class="frame-group">
-    <label><input type="checkbox" id="show-spectrum" checked> Frame spectrogram</label>
+    <label title="Hover over a spectrogram or waveform to inspect a frame"><input type="checkbox" id="show-spectrum" checked> Frame on hover</label>
     <label title="Turn off to inspect frames without playing audio"><input type="checkbox" id="play-on-step" checked> Play on step</label>
   </div>
 </div>
@@ -88,19 +88,17 @@ export function getWebviewHtml(
 </div>
 
 <div id="tracks-container"></div>
-<section id="frame-spectrum" aria-label="Frame spectrogram" hidden>
+<section id="frame-spectrum" role="tooltip" aria-label="Frame spectrogram" hidden>
   <header>
-    <strong>Frame spectrogram</strong>
+    <strong id="spectrum-time"></strong>
     <span id="spectrum-track"></span>
-    <select id="spectrum-channel" aria-label="Spectrogram channel" hidden></select>
-    <span id="spectrum-time"></span>
-    <span id="spectrum-analysis"></span>
-    <span class="spectrum-key" title="Spectral intensity">Low <i></i> High</span>
+    <span id="spectrum-channel"></span>
   </header>
-  <div class="spectrum-plot">
-    <canvas id="spectrum-canvas" aria-label="Time within frame in milliseconds, frequency in Hz, color shows intensity"></canvas>
-    <output id="spectrum-readout" hidden></output>
-  </div>
+  <canvas id="spectrum-canvas" aria-label="Time within frame in milliseconds, frequency in Hz, color shows intensity"></canvas>
+  <footer>
+    <span id="spectrum-readout"></span>
+    <span class="spectrum-key">Low <i></i> High</span>
+  </footer>
 </section>
 
 <script nonce="${nonce}" src="${scriptUri}"></script>

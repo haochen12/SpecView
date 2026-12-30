@@ -35,7 +35,7 @@ let timeDisp: HTMLElement;
 let framePrev: HTMLButtonElement;
 let framePlay: HTMLButtonElement;
 let frameNext: HTMLButtonElement;
-let showFrame: ReturnType<typeof initSpectrum>;
+let frameHover: ReturnType<typeof initSpectrum>;
 let selectionHint: HTMLElement;
 let selectionButton: HTMLButtonElement;
 let playIcon: HTMLElement;
@@ -1497,6 +1497,7 @@ function attachLaneInteractions(
     selectAndSeek(track, time, range);
   };
   for (const lane of [wrapper, waveWrapper]) {
+    frameHover.bind(lane, track, channel);
     bindTimeGesture(lane, track,
       time => select(time),
       range => select(range.start, range),
@@ -1578,6 +1579,7 @@ function populateRuler(el: HTMLElement, viewStart: number, viewEnd: number): voi
 }
 
 function updateRuler(track: Track): void {
+  frameHover.refresh();
   drawFrameGrid(track);
   if (track.selection) drawSelection(track);
   if (!track.rulerEl) return;
@@ -1797,6 +1799,7 @@ export function previewFrame(delta: number): void {
 
 let spectrumRefresh = 0;
 export function refreshFrames(spectrumChanged: boolean): void {
+  frameHover.refresh();
   updateTimeDisplay();
   for (const track of tracks) if (track.loaded) drawFrameGrid(track);
   if (!spectrumChanged) return;
@@ -1914,7 +1917,6 @@ export function updateTimeDisplay(): void {
   const t = getActive();
   const pos = t ? getPos(t) : 0;
   const index = t?.loaded ? currentFrame(t, pos) : 0;
-  showFrame(t, index);
   const label = '▶ Frame ' + index;
   if (framePlay.textContent !== label) framePlay.textContent = label;
   framePlay.disabled = !t?.loaded;
@@ -2824,6 +2826,7 @@ export function handleFileURIs(files: { name: string; filePath?: string; sourceI
 }
 
 export function clearAll(): void {
+  frameHover.hide();
   stopAll();
   tracks.forEach(t => { if (t.el) t.el.remove(); });
   groups.forEach(g => { if (g.el) g.el.remove(); });
@@ -3127,11 +3130,7 @@ export function initUI(): void {
   framePrev = document.getElementById('frame-prev') as HTMLButtonElement;
   framePlay = document.getElementById('frame-play') as HTMLButtonElement;
   frameNext = document.getElementById('frame-next') as HTMLButtonElement;
-  showFrame = initSpectrum(channel => {
-    const track = getActive();
-    if (track) selectChannel(track, channel);
-    updateTimeDisplay();
-  });
+  frameHover = initSpectrum();
   selectionHint = document.getElementById('selection-hint')!;
   selectionButton = document.getElementById('btn-selection') as HTMLButtonElement;
   selectionButton.addEventListener('click', clearSelection);

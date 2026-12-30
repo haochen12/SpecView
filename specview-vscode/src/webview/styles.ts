@@ -119,37 +119,33 @@ body {
   font: 10px monospace; background: #101820ab; padding: 1px 3px; border-radius: 2px;
 }
 #frame-spectrum {
-  flex: none; margin: 0 10px 8px; overflow: hidden; border: 1px solid var(--border);
-  border-radius: 6px; background: #101820; color: #d7e5f0;
-  font-size: 12px; font-variant-numeric: tabular-nums;
+  position: fixed; z-index: 900; pointer-events: none; width: min(380px, 100vw - 12px);
+  max-height: calc(100vh - 12px); overflow: hidden; border: 1px solid #435a70;
+  border-radius: 8px; background: #101820; color: #d7e5f0;
+  box-shadow: 0 6px 24px #0007; font-size: 12px; font-variant-numeric: tabular-nums;
 }
-#frame-spectrum header {
-  display: flex; align-items: center; flex-wrap: wrap; padding: 7px 12px; gap: 5px 14px;
-  background: #192532; border-bottom: 1px solid #30404f;
+#frame-spectrum header, #frame-spectrum footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px; white-space: nowrap; line-height: 16px;
 }
-#spectrum-track { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 70px; color: #adc1d2; }
-#spectrum-channel { font: inherit; color: inherit; background: #101820; border: 1px solid #53677a; border-radius: 3px; }
-#spectrum-time { color: #6de3ef; }
-#spectrum-analysis { color: #adc1d2; }
+#frame-spectrum header { background: #192532; border-bottom: 1px solid #30404f; }
+#spectrum-track { overflow: hidden; text-overflow: ellipsis; color: #adc1d2; margin-left: auto; }
+#spectrum-channel:empty { display: none; }
+#spectrum-time { color: #6de3ef; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 85%; }
+#spectrum-canvas { width: 100%; height: clamp(96px, 100vh - 80px, 172px); display: block; }
+#frame-spectrum footer { border-top: 1px solid #30404f; font: 11px Consolas, monospace; }
 .spectrum-key { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; }
 .spectrum-key i {
   width: 72px; height: 8px; border-radius: 2px;
   background: linear-gradient(to right, #000, #0f0a5a, #6e0f8c, #d23214, #ffb900, #ffffdc);
 }
-.spectrum-plot { position: relative; height: clamp(120px, 25vh, 300px); }
-#spectrum-canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
-#spectrum-readout {
-  pointer-events: none; position: absolute; top: 6px; background: #08111df2;
-  padding: 4px 7px; white-space: nowrap; border-radius: 3px; border: 1px solid #526879;
+@media (max-width: 315px) {
+  .spectrum-key { display: none; }
 }
 .spectrum-frame::before {
   content: ''; position: absolute; inset-block: 0; pointer-events: none; z-index: 2;
   left: var(--frame-left); width: var(--frame-width); min-width: 1px; box-sizing: border-box;
   background: #60deeb1a; border-inline: 1px dashed #78ebf5bb;
-}
-@media (max-height: 510px) {
-  .spectrum-plot { height: 95px; }
-  #frame-spectrum header { padding-block: 4px; }
 }
 .vol-group { display: flex; align-items: center; gap: 5px; }
 .vol-group label { font-size: 11px; color: var(--text-dim); }

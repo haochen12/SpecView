@@ -62,11 +62,13 @@ Stereo and multichannel files (2–8 channels) are expanded into **one lane per 
 
 ### Frame spectrogram
 
-Enable **Frame spectrogram** in the toolbar to show the bottom panel. Click the waveform or full spectrogram to position the dashed frame outline. Step with **[** and **]** and press **F** to preview. Turn off **Play on step** to browse silently.
+Enable **Frame on hover** and move the pointer over a spectrogram or waveform to inspect the frame and channel under it. The preview follows the pointer and disappears when you leave the lane or start dragging. Hovering leaves playback, the active channel and the selection unchanged.
 
-Time starts at 0 ms within the frame. Frequency increases vertically in Hz and brighter colors indicate stronger energy. Hover for time and frequency. The header gives the absolute time range. Click a channel lane or use the channel selector to inspect it.
+A dashed outline marks the preview frame. The header shows its index and absolute time range. The plot shows time within the frame in ms and frequency in Hz. Brighter colors indicate stronger energy. The cursor shows the time offset and, on spectrogram lanes, the frequency.
 
-The default 40 ms frame uses an approximately 8 ms Hann window and a 0.5 ms hop, with zero padding beyond frame boundaries. Timing adapts to the frame length, including partial final frames. The panel supports up to 1,048,576 samples per frame. The toolbar STFT controls only affect the full spectrogram.
+Step through playback frames with **[** and **]** and press **F** to hear the frame at the playhead. Turn off **Play on step** to step silently.
+
+The default 40 ms frame uses an approximately 8 ms Hann window and a 0.5 ms hop, with zero padding beyond frame boundaries. Timing adapts to the frame length, including partial final frames. The preview supports up to 1,048,576 samples per frame. The toolbar STFT controls only affect the full spectrogram.
 
 ### Time Axis Zoom
 
