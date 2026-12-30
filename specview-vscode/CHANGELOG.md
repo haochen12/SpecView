@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.6
+
+- The frame panel now shows a color spectrogram with time and frequency cursors.
+- Short overlapping windows isolate the selected frame and show changes within it.
+
 ## 0.2.5
 
 - Added a frame spectrum with a frequency cursor, peak level in dBFS and channel selection.

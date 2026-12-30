@@ -130,7 +130,12 @@ body {
 #spectrum-track { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 70px; color: #adc1d2; }
 #spectrum-channel { font: inherit; color: inherit; background: #101820; border: 1px solid #53677a; border-radius: 3px; }
 #spectrum-time { color: #6de3ef; }
-#spectrum-peak { color: #ffc078; }
+#spectrum-analysis { color: #adc1d2; }
+.spectrum-key { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; }
+.spectrum-key i {
+  width: 72px; height: 8px; border-radius: 2px;
+  background: linear-gradient(to right, #000, #0f0a5a, #6e0f8c, #d23214, #ffb900, #ffffdc);
+}
 .spectrum-plot { position: relative; height: clamp(120px, 25vh, 300px); }
 #spectrum-canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
 #spectrum-readout {

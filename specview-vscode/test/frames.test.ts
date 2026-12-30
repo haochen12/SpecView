@@ -72,26 +72,35 @@ test('changing the grid preserves spectra, changing the hop or window recalculat
   }
 });
 
-test('frame FFT isolates adjacent tones and measures peak amplitude in dBFS', () => {
+test('a 40 ms spectrogram shows a frequency change within the same frame', () => {
   const rate = 16000;
-  const pcm = Float32Array.from({ length: 1280 }, (_, i) =>
-    (i < 640 ? 0.5 : 0.25) * Math.sin(2 * Math.PI * (i < 640 ? 1000 : 2000) * i / rate));
-  const a = analyzeFrame(pcm, rate, 0, 0.04)!;
-  const b = analyzeFrame(pcm, rate, 0.04, 0.08)!;
-  assert.equal(a.peak * a.binHz, 1000);
-  assert.equal(b.peak * b.binHz, 2000);
-  assert.ok(Math.abs(a.db[a.peak] + 6.0206) < 0.01);
-  assert.ok(Math.abs(b.db[b.peak] + 12.0412) < 0.01);
-  assert.ok(a.db[b.peak] < -90 && b.db[a.peak] < -90);
+  const pcm = Float32Array.from({ length: 640 }, (_, i) =>
+    0.5 * Math.sin(2 * Math.PI * (i < 320 ? 1000 : 3000) * i / rate));
+  const data = analyzeFrame(pcm, rate, 0, .04)!;
+  assert.equal(data.durationMs, 40);
+  assert.equal(data.windowMs, 8);
+  assert.equal(data.hopMs, .5);
+  assert.equal(data.columns.length, 80);
+  const at = (ms: number, hz: number) =>
+    data.columns[Math.floor(ms / data.hopMs)][Math.round((1 - hz / data.maxHz) * (data.height - 1))];
+  assert.ok(at(10, 1000) > 225 && at(10, 3000) < 20);
+  assert.ok(at(30, 3000) > 225 && at(30, 1000) < 20);
 });
 
-test('spectrum handles silence, sub-sample frames and the final sample', () => {
+test('no adjacent audio leaks into the padded edges of a silent frame', () => {
+  const pcm = new Float32Array(1920).fill(1);
+  pcm.fill(0, 640, 1280);
+  const silent = analyzeFrame(pcm, 16000, .04, .08)!;
+  assert.ok(silent.columns.every(col => col.every(v => v === 0)));
+});
+
+test('short and partial frames use their actual duration and respect source bandwidth', () => {
   const pcm = new Float32Array(641);
-  pcm[640] = 0.5;
-  const silent = analyzeFrame(pcm, 16000, 0, 0.04)!;
-  assert.equal(silent.peak, -1);
-  assert.ok(silent.db.every(db => db === -Infinity));
-  const last = analyzeFrame(pcm, 16000, 0.04, pcm.length / 16000)!;
-  assert.ok(Math.abs(last.db[0] + 6.0206) < 0.01);
-  assert.equal(analyzeFrame(pcm, 16000, 0.00001, 0.00002), null);
+  pcm[640] = .5;
+  const last = analyzeFrame(pcm, 16000, .04, pcm.length / 16000, 4000)!;
+  assert.equal(last.maxHz, 4000);
+  assert.ok(Math.abs(last.durationMs - .0625) < 1e-6);
+  assert.equal(last.columns.length, 1);
+  assert.ok(last.columns[0].some(v => v > 0));
+  assert.equal(analyzeFrame(pcm, 16000, .00001, .00002), null);
 });

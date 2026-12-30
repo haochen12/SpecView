@@ -90,34 +90,16 @@ export function stftSizes(rate: number, windowMs: number, hopMs: number) {
   return { length, hop, fft };
 }
 
-interface Spectrum {
-  length: number;
-  hop: number;
-  height: number;
-  columns: Map<number, Uint8Array>;
-  calculate: (samples: Float32Array, frame: number) => Uint8Array;
-}
-
-// Reuse columns by absolute STFT frame across zoom, pan and regrouping.
-// Keep only one set of parameters per lane, and bound storage for long audio.
-const spectra = new WeakMap<AudioBuffer, Map<number, Spectrum>>();
-
-function spectrumFor(track: Track, channel: number, height: number): Spectrum {
-  const { buffer, nyquist } = track;
-  const { length, hop, fft } = stftSizes(buffer.sampleRate, settings.windowMs, settings.hopMs);
-  let lanes = spectra.get(buffer);
-  if (!lanes) { lanes = new Map(); spectra.set(buffer, lanes); }
-  const cached = lanes.get(channel);
-  if (cached && cached.length === length && cached.hop === hop && cached.height === height) return cached;
-
+// Both views use the same window, amplitude reference and color scale.
+export function createColumn(rate: number, nyquist: number, length: number, fft: number, height: number) {
   const win = new Float32Array(length);
   for (let i = 0; i < length; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (length - 1));
-  const maxBin = Math.min(fft / 2, Math.ceil(nyquist * fft / buffer.sampleRate));
+  const maxBin = Math.min(fft / 2, Math.ceil(nyquist * fft / rate));
   const re = new Float64Array(fft), im = new Float64Array(fft);
   // A full-scale sine has magnitude sum(window)/2. Padding does not add gain.
   const reference = (length - 1) / 4;
-  const calculate = (samples: Float32Array, frame: number) => {
-    const off = frame * hop - Math.floor(length / 2);
+  return (samples: Float32Array, center: number) => {
+    const off = center - Math.floor(length / 2);
     for (let i = 0; i < length; i++) {
       const idx = off + i;
       re[i] = idx >= 0 && idx < samples.length ? samples[idx] * win[i] : 0;
@@ -143,6 +125,30 @@ function spectrumFor(track: Track, channel: number, height: number): Spectrum {
     }
     return column;
   };
+}
+
+interface Spectrum {
+  length: number;
+  hop: number;
+  height: number;
+  columns: Map<number, Uint8Array>;
+  calculate: (samples: Float32Array, frame: number) => Uint8Array;
+}
+
+// Reuse columns by absolute STFT frame across zoom, pan and regrouping.
+// Keep only one set of parameters per lane, and bound storage for long audio.
+const spectra = new WeakMap<AudioBuffer, Map<number, Spectrum>>();
+
+function spectrumFor(track: Track, channel: number, height: number): Spectrum {
+  const { buffer, nyquist } = track;
+  const { length, hop, fft } = stftSizes(buffer.sampleRate, settings.windowMs, settings.hopMs);
+  let lanes = spectra.get(buffer);
+  if (!lanes) { lanes = new Map(); spectra.set(buffer, lanes); }
+  const cached = lanes.get(channel);
+  if (cached && cached.length === length && cached.hop === hop && cached.height === height) return cached;
+
+  const columnAt = createColumn(buffer.sampleRate, nyquist, length, fft, height);
+  const calculate = (samples: Float32Array, frame: number) => columnAt(samples, frame * hop);
   const spectrum = { length, hop, height, columns: new Map<number, Uint8Array>(), calculate };
   lanes.set(channel, spectrum);
   return spectrum;
@@ -153,6 +159,17 @@ export function rawSamples(track: Track, chIndex: number): Float32Array {
   const buf = track.buffer;
   if (chIndex >= 0) return buf.getChannelData(chIndex);
   return buf.numberOfChannels === 1 ? buf.getChannelData(0) : mixDown(buf);
+}
+
+export function writeColumn(px: Uint8ClampedArray, width: number, x: number, column: Uint8Array) {
+  for (let y = 0; y < column.length; y++) {
+    const ci = column[y] * 3;
+    const offset = 4 * (y * width + x);
+    px[offset] = CMAP_LUT[ci];
+    px[offset + 1] = CMAP_LUT[ci + 1];
+    px[offset + 2] = CMAP_LUT[ci + 2];
+    px[offset + 3] = 255;
+  }
 }
 
 export function renderSpec(track: Track, chIndex = -1): void {
@@ -178,14 +195,7 @@ export function renderSpec(track: Track, chIndex = -1): void {
       if (columns.size >= limit) columns.delete(columns.keys().next().value!);
       columns.set(index, column);
     }
-    for (let y = 0; y < height; y++) {
-      const ci = column[y] * 3;
-      const offset = 4 * (y * width + x);
-      px[offset] = CMAP_LUT[ci];
-      px[offset + 1] = CMAP_LUT[ci + 1];
-      px[offset + 2] = CMAP_LUT[ci + 2];
-      px[offset + 3] = 255;
-    }
+    writeColumn(px, width, x, column);
   }
   ctx.putImageData(image, 0, 0);
 }

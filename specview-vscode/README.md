@@ -60,13 +60,13 @@ Stereo and multichannel files (2–8 channels) are expanded into **one lane per 
 - **STFT** controls the spectrogram independently. Set **Window** (1–200 ms, default 40) and **Hop** (0.1–200 ms, default 10), then choose **Apply**. Lengths round to samples at the decoded rate. Each Hann window is zero-padded to the next power of two.
 - VS Code remembers the settings for newly opened panels. **Reset** restores all frame and STFT defaults.
 
-### Frame spectrum
+### Frame spectrogram
 
-The **Spectrum** panel follows the active frame. Click the waveform or spectrogram to inspect a time. Turn off **Play on step** to browse silently with **[** and **]**. Press **F** to hear the current frame. The dashed outline marks the analyzed frame, even inside a longer selection.
+Enable **Frame spectrogram** in the toolbar to show the bottom panel. Click the waveform or full spectrogram to position the dashed frame outline. Step with **[** and **]** and press **F** to preview. Turn off **Play on step** to browse silently.
 
-Hover over the curve to read a frequency bin in Hz and its level in dBFS. The orange point marks the highest bin. Select a channel from the panel or click a channel lane to inspect it independently of playback mute and volume.
+Time starts at 0 ms within the frame. Frequency increases vertically in Hz and brighter colors indicate stronger energy. Hover for time and frequency. The header gives the absolute time range. Click a channel lane or use the channel selector to inspect it.
 
-The FFT uses the selected frame's own samples, with a Hann window, zero padding and amplitude correction for window gain. The STFT controls affect the full spectrogram only. The panel analyzes up to 1,048,576 samples per frame.
+The default 40 ms frame uses an approximately 8 ms Hann window and a 0.5 ms hop, with zero padding beyond frame boundaries. Timing adapts to the frame length, including partial final frames. The panel supports up to 1,048,576 samples per frame. The toolbar STFT controls only affect the full spectrogram.
 
 ### Time Axis Zoom
 
