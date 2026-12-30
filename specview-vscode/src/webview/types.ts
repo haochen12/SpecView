@@ -33,13 +33,6 @@ export interface Track {
   // Zoom state
   viewStart: number;   // visible region start (seconds), default 0
   viewEnd: number;     // visible region end (seconds), default duration
-  // Cached STFT data for fast zoom/scroll redraws
-  specData: Float32Array | null;   // column-major dB values [nFrames * specH]
-  specFrames: number;              // number of STFT frames computed
-  specHop: number;                 // hop size used for computation
-  specH: number;                   // height (rows) of cached data
-  specMaxBin: number;              // max frequency bin used
-  specGlobalPeak: number;          // global peak dB across entire spectrogram
   // Waveform state
   waveformCanvas: HTMLCanvasElement | null;
   waveformWrapper: HTMLElement | null;
@@ -71,13 +64,6 @@ export interface ChannelView {
   waveformWrapper: HTMLElement | null;
   waveformRow: HTMLElement | null;
   waveformPh: HTMLElement | null;
-  // Cached STFT data for this channel
-  specData: Float32Array | null;
-  specFrames: number;
-  specHop: number;
-  specH: number;
-  specMaxBin: number;
-  specGlobalPeak: number;
   // label row DOM (channel tag + mute control)
   labelEl: HTMLElement | null;
 }

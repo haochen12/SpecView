@@ -57,6 +57,26 @@ export function getWebviewHtml(
   <button class="btn" id="btn-clear">Clear All</button>
 </div>
 
+<div class="frame-bar">
+  <div class="frame-group">
+    <label>Frame <input id="frame-ms" type="number" required min="0.1" step="any" aria-label="Frame length in milliseconds"> ms</label>
+    <label><input id="frame-grid" type="checkbox"> Grid</label>
+    <label title="Align dragged selections to whole frames"><input id="frame-snap" type="checkbox"> Snap</label>
+    <div class="frame-nav">
+      <button class="btn" id="frame-prev" title="Previous frame ([)" aria-label="Previous frame" disabled>‹</button>
+      <button class="btn" id="frame-play" title="Preview current frame (F)" disabled>▶ Frame 0</button>
+      <button class="btn" id="frame-next" title="Next frame (])" aria-label="Next frame" disabled>›</button>
+    </div>
+  </div>
+  <form class="frame-group" id="stft-form">
+    <strong>STFT</strong>
+    <label>Window <input id="window-ms" type="number" required min="1" max="200" step="any" aria-label="STFT window in milliseconds"> ms</label>
+    <label>Hop <input id="hop-ms" type="number" required min="0.1" max="200" step="any" aria-label="STFT hop in milliseconds"> ms</label>
+    <button class="btn" type="submit">Apply</button>
+    <button class="btn" id="frame-reset" type="button" title="Reset frame and STFT settings">Reset</button>
+  </form>
+</div>
+
 <div id="drop-zone" class="empty">
   <div class="dz-icon">&#127925;</div>
   <div class="dz-text">Click to add audio files or archives</div>

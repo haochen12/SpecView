@@ -1,5 +1,6 @@
+import { currentFrame, drawFrameGrid, frameAt, frameRange, settings } from './frames';
 import type { Track, Group, DecodedItem, GroupResult, AnalysisSpan } from './types';
-import { SPEC_H, SPEC_H_DIFF, renderSpec, drawSpec, drawWaveform, getWaveformHeight, channelSpecHeight } from './spectrogram';
+import { SPEC_H, SPEC_H_DIFF, renderSpec, drawWaveform, getWaveformHeight, channelSpecHeight } from './spectrogram';
 import { TAG_CSS, stripExt, extractTag, groupByBaseName, getParentFolderName, parseNativeSampleRate } from './grouping';
 import { decodeMetaPathSegment, displayMetaPath, joinMetaPath, metaPathSegments } from './metaPath';
 import { playSource, stopSource, getPos, resumeAudio, decodeToAudioBuffer, applyChannelListen } from './audio';
@@ -30,6 +31,9 @@ let btnZoomIn: HTMLButtonElement;
 let btnZoomOut: HTMLButtonElement;
 let btnZoomFit: HTMLButtonElement;
 let timeDisp: HTMLElement;
+let framePrev: HTMLButtonElement;
+let framePlay: HTMLButtonElement;
+let frameNext: HTMLButtonElement;
 let selectionHint: HTMLElement;
 let selectionButton: HTMLButtonElement;
 let playIcon: HTMLElement;
@@ -1127,7 +1131,6 @@ function mkTrack(name: string, buffer: AudioBuffer | null, nativeSR: number, fil
     playing: false, startTime: 0, offset: 0, source: null, selection: null,
     groupId: null, el: null, meta: null, metaPanel: null, analysisResults: null, analysisCollapsed: false, filePath, lazyUri,
     viewStart: 0, viewEnd: dur,
-    specData: null, specFrames: 0, specHop: 0, specH: 0, specMaxBin: 0, specGlobalPeak: -Infinity,
     waveformCanvas: null, waveformWrapper: null, waveformRow: null, waveformPh: null,
     isMulti: false, chViews: [], mutedCh: new Set(), activeCh: null, muteBtn: [],
   };
@@ -1221,7 +1224,6 @@ function ensureChannelViews(track: Track, n: number): void {
       chIndex: i,
       canvas: null, wrapper: null, ph: null,
       waveformCanvas: null, waveformWrapper: null, waveformRow: null, waveformPh: null,
-      specData: null, specFrames: 0, specHop: 0, specH: 0, specMaxBin: 0, specGlobalPeak: -Infinity,
       labelEl: null,
     });
   }
@@ -1405,6 +1407,7 @@ function buildMultiChannelBody(track: Track, h: number): HTMLElement {
         }
         setTimeout(() => {
           for (let i = 0; i < track.chViews.length; i++) renderSpec(track, i);
+          drawFrameGrid(track);
           if (waveformVisible) for (let i = 0; i < track.chViews.length; i++) drawWaveform(track, i);
           for (const ld of loadings) if (ld.parentNode) ld.remove();
         }, 0);
@@ -1510,6 +1513,7 @@ function wirePendingRender(track: Track, el: HTMLElement, loading: HTMLElement):
         }
         setTimeout(() => {
           renderSpec(track);
+          drawFrameGrid(track);
           if (waveformVisible && track.waveformCanvas) {
             drawWaveform(track);
           }
@@ -1557,7 +1561,9 @@ function populateRuler(el: HTMLElement, viewStart: number, viewEnd: number): voi
     if (pct < -1 || pct > 101) continue;
     const m = document.createElement('span');
     m.className = 'time-mark';
-    m.textContent = fmtShort(t);
+    m.textContent = step < 0.1 ? t.toFixed(3) + 's' : fmtShort(t);
+    if (pct < 3) m.style.transform = 'none';
+    if (pct > 97) m.style.transform = 'translateX(-100%)';
     m.style.position = 'absolute';
     m.style.left = pct + '%';
     el.appendChild(m);
@@ -1565,6 +1571,7 @@ function populateRuler(el: HTMLElement, viewStart: number, viewEnd: number): voi
 }
 
 function updateRuler(track: Track): void {
+  drawFrameGrid(track);
   if (track.selection) drawSelection(track);
   if (!track.rulerEl) return;
   populateRuler(track.rulerEl, track.viewStart, track.viewEnd);
@@ -1655,13 +1662,13 @@ function redrawTrack(track: Track): void {
   if (isMultiTrack(track)) {
     for (let i = 0; i < track.chViews.length; i++) {
       const ch = track.chViews[i];
-      if (ch.canvas && ch.specData) drawSpec(track, i);
+      if (ch.canvas) renderSpec(track, i);
       if (waveformVisible && ch.waveformCanvas) drawWaveform(track, i);
     }
     return;
   }
-  if (!track.canvas || !track.specData) return;
-  drawSpec(track);
+  if (!track.canvas) return;
+  renderSpec(track);
   if (waveformVisible && track.waveformCanvas) {
     drawWaveform(track);
   }
@@ -1764,6 +1771,42 @@ export function isWaveformVisible(): boolean {
 
 // ========== PLAYBACK + SEEK ==========
 
+export function previewFrame(delta: number): void {
+  const t = getActive();
+  if (!t?.loaded) return;
+  const index = currentFrame(t, getPos(t)) + delta;
+  if (index < 0 || index > frameAt(t.duration, t.duration, settings.frameMs)) return;
+  const range = frameRange(index, t.duration, settings.frameMs);
+  const span = t.viewEnd - t.viewStart;
+  if (range.start < t.viewStart || range.end > t.viewEnd) {
+    const start = Math.max(0, range.start - span / 3);
+    setTrackView(t, start, start + Math.max(span, range.end - start));
+    syncGroupZoom(t);
+    scheduleTrackRedraw(t);
+  }
+  selectAndSeek(t, range.start, range);
+}
+
+let spectrumRefresh = 0;
+export function refreshFrames(spectrumChanged: boolean): void {
+  updateTimeDisplay();
+  for (const track of tracks) if (track.loaded) drawFrameGrid(track);
+  if (!spectrumChanged) return;
+  // Let audio and input run between cards when changing STFT settings.
+  cancelAnimationFrame(spectrumRefresh);
+  const pending = tracks.filter(t => t.loaded);
+  const next = () => {
+    const t = pending.shift();
+    if (!t) return;
+    if (isTrackAlive(t)) {
+      if (isMultiTrack(t)) t.chViews.forEach((_, i) => renderSpec(t, i));
+      else renderSpec(t);
+    }
+    if (pending.length) spectrumRefresh = requestAnimationFrame(next);
+  };
+  spectrumRefresh = requestAnimationFrame(next);
+}
+
 function selectAndSeek(track: Track, time: number, range: Track['selection'] = null): void {
   const play = range !== null || track.playing;
   stopAllSources();
@@ -1861,7 +1904,14 @@ export function updatePlayheads(): void {
 
 export function updateTimeDisplay(): void {
   const t = getActive();
-  timeDisp.textContent = t ? fmt(getPos(t)) + ' / ' + fmt(t.duration) : '0:00.000 / 0:00.000';
+  const pos = t ? getPos(t) : 0;
+  const index = t?.loaded ? currentFrame(t, pos) : 0;
+  const label = '▶ Frame ' + index;
+  if (framePlay.textContent !== label) framePlay.textContent = label;
+  framePlay.disabled = !t?.loaded;
+  framePrev.disabled = index === 0;
+  frameNext.disabled = !t?.loaded || index >= frameAt(t.duration, t.duration, settings.frameMs);
+  timeDisp.textContent = t ? fmt(pos) + ' / ' + fmt(t.duration) : '0:00.000 / 0:00.000';
 }
 
 // Called on selection/track changes, outside the playback animation loop.
@@ -3061,6 +3111,9 @@ export function initUI(): void {
   btnZoomOut = document.getElementById('btn-zoom-out') as HTMLButtonElement;
   btnZoomFit = document.getElementById('btn-zoom-fit') as HTMLButtonElement;
   timeDisp = document.getElementById('time-display')!;
+  framePrev = document.getElementById('frame-prev') as HTMLButtonElement;
+  framePlay = document.getElementById('frame-play') as HTMLButtonElement;
+  frameNext = document.getElementById('frame-next') as HTMLButtonElement;
   selectionHint = document.getElementById('selection-hint')!;
   selectionButton = document.getElementById('btn-selection') as HTMLButtonElement;
   selectionButton.addEventListener('click', clearSelection);
@@ -3116,7 +3169,7 @@ export function initUI(): void {
   refreshUI();
 
   // Window resize: debounced reflow keeps canvas backing widths in sync with
-  // the layout, redrawing from the cached spec data (no FFT recompute). Both
+  // the layout, redrawing using cached columns where possible. Both
   // single-view tracks and multichannel lane tracks are handled.
   let resizeTimer: number | undefined;
   window.addEventListener('resize', () => {
@@ -3188,7 +3241,7 @@ function syncMetaHeights(): void {
 }
 
 /** Re-sync every loaded track's canvas backing width to its wrapper's current
- *  layout width, then re-draw from the cached spectrum (no FFT recompute).
+ *  layout width, then re-draw from the spectrum cache.
  *  Used after the JSON panel toggles or is resized, since those layout changes
  *  do not fire a window resize event. */
 function reflowSpectrograms(): void {
@@ -3209,10 +3262,7 @@ function reflowSpectrograms(): void {
     if (w <= 0 || !t.canvas || w === t.canvas.width) continue;
     t.canvas.width = w;
     if (t.waveformCanvas) t.waveformCanvas.width = w;
-    if (t.specData) {
-      drawSpec(t);
-      if (waveformVisible && t.waveformCanvas) drawWaveform(t);
-    }
+    redrawTrack(t);
     updateRuler(t);
   }
   updatePlayheads();

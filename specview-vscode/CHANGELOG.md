@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4
+
+- Added 40 ms frame previews, grid labels, optional selection snapping, and F / [ / ] shortcuts.
+- Added independent STFT window and hop controls, with a bounded per-channel cache.
+- Frame and STFT preferences persist across VS Code sessions.
+
 ## 0.2.3
 
 - Opening local audio no longer requests ONNX Runtime from a CDN. Analysis loads it on demand and supports retry after connection failures.

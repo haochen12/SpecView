@@ -2,7 +2,7 @@
   "name": "specview",
   "displayName": "SpecView - Audio Spectrogram Viewer",
   "description": "Audio spectrogram viewer for audio analysis: play & compare audio files (WAV/MP3/FLAC/OGG), auto A/B diff grouping, and ML-powered audio classification",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "publisher": "sunxingwei",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -98,6 +98,7 @@
   },
   "scripts": {
     "vscode:prepublish": "node esbuild.mjs",
+    "test": "esbuild test/frames.test.ts --bundle --platform=node --outfile=node_modules/.cache/frames.test.cjs && node node_modules/.cache/frames.test.cjs",
     "compile": "tsc -p tsconfig.json",
     "watch": "tsc -watch -p tsconfig.json",
     "bundle": "node esbuild.mjs",

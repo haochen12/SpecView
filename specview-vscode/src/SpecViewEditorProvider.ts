@@ -1,3 +1,4 @@
+import { validSettings } from './frameSettings';
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { open as openFile } from 'node:fs/promises';
@@ -157,7 +158,15 @@ export class SpecViewEditorProvider implements vscode.CustomReadonlyEditorProvid
     onReady: (panel: vscode.WebviewPanel, session: PanelSession) => Promise<void>,
   ): Promise<void> {
     const message = msg as Record<string, unknown>;
-    if (message.type === 'ready') {
+    if (message.type === 'saveFrameSettings') {
+      const settings = message.settings;
+      if (validSettings(settings)) {
+        const { frameMs, grid, snap, windowMs, hopMs } = settings;
+        await context.globalState.update('frameSettings', { frameMs, grid, snap, windowMs, hopMs });
+      }
+    } else if (message.type === 'ready') {
+      const settings = context.globalState.get('frameSettings');
+      if (validSettings(settings)) void panel.webview.postMessage({ type: 'frameSettings', settings });
       if (claimFirstReady()) {
         session.ready = true;
         await onReady(panel, session);

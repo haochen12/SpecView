@@ -1,3 +1,4 @@
+import { settings, snapRange } from './frames';
 import type { Track } from './types';
 
 type Range = NonNullable<Track['selection']>;
@@ -49,6 +50,8 @@ export function bindTimeGesture(
       return { start: Math.min(anchor, time), end: Math.max(anchor, time) };
     };
 
+    const previewRange = (range: Range) => settings.snap
+      ? snapRange(range.start, range.end, track.duration, settings.frameMs) : range;
     const zoomBox = down.shiftKey ? document.createElement('div') : null;
     if (zoomBox) {
       zoomBox.className = 'zoom-selection';
@@ -61,7 +64,7 @@ export function bindTimeGesture(
         zoomBox.style.left = (range.start - origin) / span * 100 + '%';
         zoomBox.style.width = (range.end - range.start) / span * 100 + '%';
       } else {
-        drawSelection(track, range);
+        drawSelection(track, previewRange(range));
       }
     };
     const cancel = (e: KeyboardEvent) => {
@@ -81,7 +84,7 @@ export function bindTimeGesture(
       const range = rangeAt(e.clientX);
       if ((range.end - range.start) / span * rect.width < 4) onSeek(anchor);
       else if (zoomBox) onZoom(range);
-      else onPreview(range);
+      else onPreview(previewRange(range));
     };
     lane.setPointerCapture(down.pointerId);
     document.addEventListener('keydown', cancel);

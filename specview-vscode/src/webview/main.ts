@@ -1,7 +1,9 @@
+import { validSettings } from '../frameSettings';
+import { initFrameControls } from './frames';
 import { initAudio, setVolume, decodeToAudioBuffer } from './audio';
 import {
   initUI, handleFiles, togglePlay, stopAll, clearAll, clearSelection, seek,
-  getActive, switchLane, getTracks,
+  getActive, switchLane, getTracks, previewFrame, refreshFrames,
   zoomIn, zoomOut, zoomFit, setWaveformVisible, pauseAll,
   moveToNextCard, moveToPrevCard, deleteActiveTrack, handleFileURIs,
   receiveMetaData, receiveMetaURIs, setMetaVisible,
@@ -30,6 +32,8 @@ console.log('[specview] meta-feature:', !!document.getElementById('chk-meta'));
 
 // VS Code API
 const vscode = acquireVsCodeApi();
+const restoreFrames = initFrameControls(previewFrame, refreshFrames, settings =>
+  vscode.postMessage({ type: 'saveFrameSettings', settings }));
 (window as any).__vscodePostMessage = vscode.postMessage.bind(vscode);
 
 // Listen for messages from extension host
@@ -104,7 +108,9 @@ window.addEventListener('message', (event) => {
 });
 
 async function handleMessage(msg: any): Promise<void> {
-  if (msg.type === 'fileData') {
+  if (msg.type === 'frameSettings') {
+    if (validSettings(msg.settings)) restoreFrames(msg.settings);
+  } else if (msg.type === 'fileData') {
     const raw = await base64ToArrayBuffer(msg.base64);
     await decodeAndAddFile(msg.name, msg.filePath, raw);
   } else if (msg.type === 'filesData') {
@@ -259,7 +265,15 @@ if (chkMeta) chkMeta.addEventListener('change', () => { setMetaVisible(chkMeta.c
 
 // Keyboard shortcuts
 document.addEventListener('keydown', e => {
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) return;
+  const target = e.target as HTMLElement;
+  if (target.matches('input:not([type=checkbox]), textarea, select')) return;
+  if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    if (e.code === 'BracketLeft') { e.preventDefault(); previewFrame(-1); return; }
+    if (e.code === 'BracketRight') { e.preventDefault(); previewFrame(1); return; }
+    if (e.code === 'KeyF') { e.preventDefault(); previewFrame(0); return; }
+  }
+
+  if (target.tagName === 'INPUT') return;
 
   // Zoom shortcuts: Shift+Up / Shift+Down / Shift+Left
   if (e.shiftKey && e.code === 'ArrowUp') { e.preventDefault(); zoomIn(); return; }

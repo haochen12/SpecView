@@ -1,16 +1,10 @@
 import type { Track, ChannelView } from './types';
+import { settings } from './frames';
 
-export const FFT_SIZE = 2048;
 export const SPEC_H = 220;
 export const SPEC_H_DIFF = 180;
 export const CH_SPEC_H = 150;   // per-channel lane height for multichannel display
-export const HOP_DIV = 4;
 export const DB_RANGE = 90;
-// Absolute full-scale reference in this pipeline's dB units: a full-amplitude
-// sine through a Hann window peaks at ~FFT_SIZE/4, i.e. 20*log10(FFT_SIZE/4).
-// Used so a near-silent file is NOT normalized up to full brightness (which
-// would amplify a few-LSB noise floor into a misleading full-scale spectrogram).
-export const FULL_SCALE_DB = 20 * Math.log10(FFT_SIZE / 4);
 
 const COLORMAP: [number, number, number][] = [
   [0, 0, 0],
@@ -88,51 +82,70 @@ function mixDown(buf: AudioBuffer): Float32Array {
   return out;
 }
 
-/**
- * The subset of fields the spectrogram/waveform pipeline needs from a lane.
- * A mono/single-view lane is the Track itself; a channel lane is one entry of
- * track.chViews. Both expose these same-named fields.
- */
-interface LaneSurface {
-  canvas: HTMLCanvasElement | null;
-  waveformCanvas: HTMLCanvasElement | null;
-  specData: Float32Array | null;
-  specFrames: number;
-  specHop: number;
-  specH: number;
-  specMaxBin: number;
-  specGlobalPeak: number;
+export function stftSizes(rate: number, windowMs: number, hopMs: number) {
+  // Zero-pad for radix-2 FFT without changing the requested Hann window.
+  const length = Math.max(3, Math.round(rate * windowMs / 1000));
+  const hop = Math.max(1, Math.round(rate * hopMs / 1000));
+  const fft = 2 ** Math.ceil(Math.log2(length));
+  return { length, hop, fft };
 }
 
-/** A computed STFT that can be reused across rebuilds / lane-height changes. */
-interface SpecCacheEntry {
-  specData: Float32Array;
-  specFrames: number;
-  specHop: number;
-  specH: number;
-  specMaxBin: number;
-  specGlobalPeak: number;
+interface Spectrum {
+  length: number;
+  hop: number;
+  height: number;
+  columns: Map<number, Uint8Array>;
+  calculate: (samples: Float32Array, frame: number) => Uint8Array;
 }
 
-/**
- * Per-buffer spectrogram cache so that toggling grouping (which tears down and
- * rebuilds tracks) does not recompute the STFT every time. Weakly keyed by the
- * AudioBuffer: once a buffer is garbage-collected its cache disappears too.
- * The lane key is -1 for the single (mono/mixdown) view and the channel index
- * otherwise.
- */
-const specCache = new WeakMap<AudioBuffer, Map<number, SpecCacheEntry>>();
+// Reuse columns by absolute STFT frame across zoom, pan and regrouping.
+// Keep only one set of parameters per lane, and bound storage for long audio.
+const spectra = new WeakMap<AudioBuffer, Map<number, Spectrum>>();
 
-function specCacheGet(buffer: AudioBuffer, chIndex: number): SpecCacheEntry | null {
-  const byBuf = specCache.get(buffer);
-  if (!byBuf) return null;
-  return byBuf.get(chIndex) ?? null;
-}
+function spectrumFor(track: Track, channel: number, height: number): Spectrum {
+  const { buffer, nyquist } = track;
+  const { length, hop, fft } = stftSizes(buffer.sampleRate, settings.windowMs, settings.hopMs);
+  let lanes = spectra.get(buffer);
+  if (!lanes) { lanes = new Map(); spectra.set(buffer, lanes); }
+  const cached = lanes.get(channel);
+  if (cached && cached.length === length && cached.hop === hop && cached.height === height) return cached;
 
-function specCacheSet(buffer: AudioBuffer, chIndex: number, entry: SpecCacheEntry): void {
-  let byBuf = specCache.get(buffer);
-  if (!byBuf) { byBuf = new Map(); specCache.set(buffer, byBuf); }
-  byBuf.set(chIndex, entry);
+  const win = new Float32Array(length);
+  for (let i = 0; i < length; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (length - 1));
+  const maxBin = Math.min(fft / 2, Math.ceil(nyquist * fft / buffer.sampleRate));
+  const re = new Float64Array(fft), im = new Float64Array(fft);
+  // A full-scale sine has magnitude sum(window)/2. Padding does not add gain.
+  const reference = (length - 1) / 4;
+  const calculate = (samples: Float32Array, frame: number) => {
+    const off = frame * hop - Math.floor(length / 2);
+    for (let i = 0; i < length; i++) {
+      const idx = off + i;
+      re[i] = idx >= 0 && idx < samples.length ? samples[idx] * win[i] : 0;
+    }
+    re.fill(0, length);
+    im.fill(0);
+    fftFwd(re, im, fft);
+    const column = new Uint8Array(height);
+    const power = (bin: number) => re[bin] * re[bin] + im[bin] * im[bin];
+    for (let y = 0; y < height; y++) {
+      const bin = (1 - y / (height - 1)) * maxBin;
+      const low = Math.floor(bin);
+      const fraction = bin - low;
+      let mag = Math.sqrt(power(low)) * (1 - fraction) +
+        Math.sqrt(power(Math.min(maxBin, low + 1))) * fraction;
+      // Preserve narrow peaks when many FFT bins map to a single screen row.
+      const half = maxBin / (height - 1) / 2;
+      for (let b = Math.max(0, Math.ceil(bin - half)); b <= Math.min(maxBin, bin + half); b++) {
+        mag = Math.max(mag, Math.sqrt(power(b)));
+      }
+      const norm = 1 + 20 * Math.log10(mag / reference) / DB_RANGE;
+      column[y] = Math.round(255 * Math.min(1, Math.max(0, norm)));
+    }
+    return column;
+  };
+  const spectrum = { length, hop, height, columns: new Map<number, Uint8Array>(), calculate };
+  lanes.set(channel, spectrum);
+  return spectrum;
 }
 
 /** Mono samples for a single-view lane, or the samples of one channel. */
@@ -142,182 +155,39 @@ export function rawSamples(track: Track, chIndex: number): Float32Array {
   return buf.numberOfChannels === 1 ? buf.getChannelData(0) : mixDown(buf);
 }
 
-/** Compute the full STFT for one lane of a track. When `chIndex >= 0` the lane
- *  is a channel view (raw samples + spec cache from track.chViews[chIndex]);
- *  otherwise it is the single (mono/mixdown) view stored directly on the track.
- */
-export function computeSpec(track: Track, H: number, chIndex = -1): void {
-  const lane: LaneSurface = chIndex >= 0 ? track.chViews[chIndex] : track;
-  if (!track.buffer) return;
-  const { buffer, nyquist } = track;
-  const sr = buffer.sampleRate;
-  const raw = rawSamples(track, chIndex);
-  const nS = raw.length;
-
-  const win = new Float32Array(FFT_SIZE);
-  for (let i = 0; i < FFT_SIZE; i++) win[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / (FFT_SIZE - 1)));
-
-  const nBins = (FFT_SIZE >> 1) + 1;
-  const binHz = sr / FFT_SIZE;
-  const maxBin = Math.min(nBins - 1, Math.ceil(nyquist / binHz));
-
-  const W = lane.canvas ? lane.canvas.width : 1000;
-  const defaultHop = FFT_SIZE / HOP_DIV;
-  let hop: number;
-  if (nS > FFT_SIZE) {
-    hop = Math.max(1, Math.floor((nS - FFT_SIZE) / Math.max(1, W - 1)));
-  } else {
-    hop = defaultHop;
-  }
-  const nF = Math.max(1, Math.floor((nS - FFT_SIZE) / hop) + 1);
-
-  const re = new Float64Array(FFT_SIZE);
-  const im = new Float64Array(FFT_SIZE);
-  const colDb = new Float32Array(nF * H);
-
-  const rowBin = new Float32Array(H);
-  for (let y = 0; y < H; y++) {
-    rowBin[y] = (1 - y / (H - 1)) * maxBin;
-  }
-
-  for (let c = 0; c < nF; c++) {
-    const off = c * hop;
-    for (let i = 0; i < FFT_SIZE; i++) {
-      const idx = off + i;
-      re[i] = idx < nS ? raw[idx] * win[i] : 0;
-      im[i] = 0;
-    }
-    fftFwd(re, im, FFT_SIZE);
-
-    const base = c * H;
-    for (let y = 0; y < H; y++) {
-      const fb = rowBin[y];
-      const b0 = fb | 0;
-      const b1 = b0 < maxBin ? b0 + 1 : b0;
-      const t = fb - b0;
-      const m0 = Math.sqrt(re[b0] * re[b0] + im[b0] * im[b0]);
-      const m1 = Math.sqrt(re[b1] * re[b1] + im[b1] * im[b1]);
-      const mag = m0 * (1 - t) + m1 * t;
-      colDb[base + y] = mag > 1e-12 ? 20 * Math.log10(mag) : -140;
-    }
-  }
-
-  // Cache results on the lane
-  let globalPeak = -Infinity;
-  for (let i = 0; i < colDb.length; i++) {
-    if (colDb[i] > globalPeak) globalPeak = colDb[i];
-  }
-  lane.specData = colDb;
-  lane.specFrames = nF;
-  lane.specHop = hop;
-  lane.specH = H;
-  lane.specMaxBin = maxBin;
-  lane.specGlobalPeak = globalPeak;
-  if (track.buffer) {
-    specCacheSet(track.buffer, chIndex, {
-      specData: colDb, specFrames: nF, specHop: hop, specH: H, specMaxBin: maxBin, specGlobalPeak: globalPeak,
-    });
-  }
-}
-
-/**
- * Draw the visible portion [viewStart, viewEnd] of the cached STFT data to the
- * lane canvas. Fast operation — no FFT, just pixel mapping from cached data.
- */
-export function drawSpec(track: Track, chIndex = -1): void {
-  const lane: LaneSurface = chIndex >= 0 ? track.chViews[chIndex] : track;
-  if (!track.buffer) return;
-  const { canvas, specData, specFrames, specHop, specH } = lane;
-  if (!canvas || !specData || !specFrames) return;
+export function renderSpec(track: Track, chIndex = -1): void {
+  const canvas = (chIndex >= 0 ? track.chViews[chIndex] : track).canvas;
+  if (!track.buffer || !canvas || !canvas.width || canvas.height < 2) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const W = canvas.width, H = canvas.height;
-  if (W === 0 || H === 0) return;
-
-  const sr = track.buffer.sampleRate;
-  const nS = track.buffer.length;
-  const nF = specFrames;
-  const hop = specHop;
-
-  // Absolute-reference normalization: the scale top is at least full scale
-  // (0 dBFS) rather than the file's own peak, so quiet / near-silent files stay
-  // dark instead of having their noise floor stretched to full brightness.
-  let peak = lane.specGlobalPeak;
-  if (peak < -120) peak = -50; // fallback for entirely silent files (renders black)
-  peak = Math.max(peak, FULL_SCALE_DB);
-  const floor = peak - DB_RANGE;
-  const invRange = 1 / DB_RANGE;
-
-  const halfFFT = FFT_SIZE / 2;
-  const viewSpan = track.viewEnd - track.viewStart;
-
-  const img = ctx.createImageData(W, H);
-  const px = img.data;
-  const px32 = new Uint32Array(px.buffer);
-  const isLE = new Uint8Array(new Uint32Array([0x0A0B0C0D]).buffer)[0] === 0x0D;
-
-  for (let x = 0; x < W; x++) {
-    // Map pixel x directly to time, then find the nearest STFT frame.
-    // Frame c represents audio centered at time (c * hop + FFT_SIZE/2) / sr,
-    // so this keeps the spectrogram time axis aligned with the waveform and playhead.
-    const t_x = track.viewStart + (x / W) * viewSpan;
-    const col = Math.max(0, Math.min(nF - 1, Math.round((t_x * sr - halfFFT) / hop)));
-    const base = col * specH;
-    for (let y = 0; y < H; y++) {
-      // Scale y from canvas height to cached specData height when they differ
-      const srcY = H === specH ? y : Math.round(y * (specH - 1) / (H - 1));
-      const db = specData[base + srcY];
-      let norm = (db - floor) * invRange;
-      if (norm < 0) norm = 0; else if (norm > 1) norm = 1;
-      const li = (norm * 255 + 0.5) | 0;
-      const ci = li * 3;
-      const o = y * W + x;
-      if (isLE) {
-        px32[o] = 0xFF000000 | (CMAP_LUT[ci + 2] << 16) | (CMAP_LUT[ci + 1] << 8) | CMAP_LUT[ci];
-      } else {
-        px32[o] = (CMAP_LUT[ci] << 24) | (CMAP_LUT[ci + 1] << 16) | (CMAP_LUT[ci + 2] << 8) | 0xFF;
-      }
+  const { width, height } = canvas;
+  const { columns, hop, calculate } = spectrumFor(track, chIndex, height);
+  const limit = Math.max(2048, width * 2);
+  const last = Math.floor((track.buffer.length - 1) / hop);
+  const image = ctx.createImageData(width, height);
+  const px = image.data;
+  let samples: Float32Array | undefined;
+  for (let x = 0; x < width; x++) {
+    // Sample the nearest true STFT center, never change the hop for screen size.
+    const time = track.viewStart + (x + 0.5) / width * (track.viewEnd - track.viewStart);
+    const index = Math.min(last, Math.round(time * track.buffer.sampleRate / hop));
+    let column = columns.get(index);
+    if (!column) {
+      samples ??= rawSamples(track, chIndex);
+      column = calculate(samples, index);
+      if (columns.size >= limit) columns.delete(columns.keys().next().value!);
+      columns.set(index, column);
+    }
+    for (let y = 0; y < height; y++) {
+      const ci = column[y] * 3;
+      const offset = 4 * (y * width + x);
+      px[offset] = CMAP_LUT[ci];
+      px[offset + 1] = CMAP_LUT[ci + 1];
+      px[offset + 2] = CMAP_LUT[ci + 2];
+      px[offset + 3] = 255;
     }
   }
-  ctx.putImageData(img, 0, 0);
-}
-
-/**
- * Full render: compute STFT (if not cached) then draw visible region.
- * Backward-compatible entry point for a single view (mono). For a channel lane
- * pass chIndex >= 0.
- *
- * The computed STFT is cached per buffer+channel. Regrouping/splitting tears
- * down and rebuilds tracks (which start with no spec data); on such re-renders
- * the cache is restored so no expensive FFT re-run happens. drawSpec already
- * re-samples vertically when the target canvas height differs (e.g. a standalone
- * card at SPEC_H vs a diff-group lane at SPEC_H_DIFF), so a cached spectrum is
- * reusable across those two layouts.
- */
-export function renderSpec(track: Track, chIndex = -1): void {
-  const lane: LaneSurface = chIndex >= 0 ? track.chViews[chIndex] : track;
-  const H = lane.canvas ? lane.canvas.height : SPEC_H;
-  const W = lane.canvas ? lane.canvas.width : 0;
-  if (W === 0) return; // canvas not laid out yet — skip until it has a real width
-  // Restore cached spectrum (if any) onto the lane before deciding to compute.
-  if (!lane.specData && track.buffer) {
-    const cached = specCacheGet(track.buffer, chIndex);
-    if (cached) {
-      lane.specData = cached.specData;
-      lane.specFrames = cached.specFrames;
-      lane.specHop = cached.specHop;
-      lane.specH = cached.specH;
-      lane.specMaxBin = cached.specMaxBin;
-      lane.specGlobalPeak = cached.specGlobalPeak;
-    }
-  }
-  if (!lane.specData ||
-      (W > 1 && lane.specFrames <= 1 && track.buffer && track.buffer.length > FFT_SIZE)) {
-    // Recompute if: no cached data, or only 1 frame was cached due to
-    // canvas.width being 0 at compute time.
-    computeSpec(track, H, chIndex);
-  }
-  drawSpec(track, chIndex);
+  ctx.putImageData(image, 0, 0);
 }
 
 /**
@@ -325,7 +195,7 @@ export function renderSpec(track: Track, chIndex = -1): void {
  * is drawn; otherwise the mono mixdown envelope is used (current behavior).
  */
 export function drawWaveform(track: Track, chIndex = -1): void {
-  const lane: LaneSurface = chIndex >= 0 ? track.chViews[chIndex] : track;
+  const lane = chIndex >= 0 ? track.chViews[chIndex] : track;
   if (!track.buffer) return;
   const canvas = lane.waveformCanvas;
   if (!canvas) return;

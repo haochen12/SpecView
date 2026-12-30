@@ -52,6 +52,14 @@ A `.json` file stored next to an audio file (same stem, e.g. `clip.wav` + `clip.
 
 Stereo and multichannel files (2–8 channels) are expanded into **one lane per channel**, each with its own waveform, spectrogram, and frequency axis. Playback **mixes all channels** by default — on a stereo file you hear both channels in both ears. Each lane has a **Mute** button to silence that channel; any combination of channels can be muted at once. Channels beyond 8 fall back to a single mixed view.
 
+### Frame preview and STFT
+
+- **Frame** sets the preview length in milliseconds (default 40, minimum 0.1). Press Enter or leave the field to apply it. Frame 0 starts at the beginning of the recording. The final frame stops at the end of the file.
+- Click to seek, then press **F** to hear that frame. Use **[** and **]** to step back or forward and listen. The three frame buttons do the same.
+- **Grid** shows boundaries on the waveform and spectrogram. Zoom in to see frame numbers. **Snap** expands a dragged selection to whole frames. It starts off and does not affect Shift+drag zoom.
+- **STFT** controls the spectrogram independently. Set **Window** (1–200 ms, default 40) and **Hop** (0.1–200 ms, default 10), then choose **Apply**. Lengths round to samples at the decoded rate. Each Hann window is zero-padded to the next power of two.
+- VS Code remembers the settings for newly opened panels. **Reset** restores all frame and STFT defaults.
+
 ### Time Axis Zoom
 
 Zoom into any region of the spectrogram for detailed inspection:
@@ -63,7 +71,7 @@ Zoom into any region of the spectrogram for detailed inspection:
 - **Keyboard**: `Shift+Up` (zoom in), `Shift+Down` (zoom out), `Shift+Left` (fit all)
 - **Group sync**: All tracks in a diff group zoom and scroll together
 - Playhead hides automatically when outside the visible region
-- STFT is computed once and cached; zoom/scroll operations are instant
+- Spectral columns are computed on demand and cached per channel for zooming and scrolling.
 
 ### Auto-Grouping for A/B Comparison
 
