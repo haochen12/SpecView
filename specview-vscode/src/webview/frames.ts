@@ -74,17 +74,21 @@ export function initFrameControls(
 ) {
   const field = (id: string) => document.getElementById(id) as HTMLInputElement;
   const frame = field('frame-ms'), grid = field('frame-grid'), snap = field('frame-snap');
+  const spectrum = field('show-spectrum'), playOnStep = field('play-on-step');
   const win = field('window-ms'), hop = field('hop-ms');
   function apply(next: FrameSettings, persist = true) {
     const spectrumChanged = next.windowMs !== settings.windowMs || next.hopMs !== settings.hopMs;
-    const gridChanged = settings.grid !== next.grid || settings.frameMs !== next.frameMs;
+    const viewChanged = settings.grid !== next.grid || settings.frameMs !== next.frameMs ||
+      next.spectrum !== settings.spectrum;
     Object.assign(settings, next);
     frame.valueAsNumber = settings.frameMs;
     grid.checked = settings.grid;
     snap.checked = settings.snap;
+    spectrum.checked = settings.spectrum;
+    playOnStep.checked = settings.playOnStep;
     win.valueAsNumber = settings.windowMs;
     hop.valueAsNumber = settings.hopMs;
-    if (gridChanged || spectrumChanged) redraw(spectrumChanged);
+    if (viewChanged || spectrumChanged) redraw(spectrumChanged);
     if (persist) save({ ...settings });
   }
   apply(defaults, false);
@@ -102,6 +106,15 @@ export function initFrameControls(
   });
   snap.addEventListener('change', () => {
     settings.snap = snap.checked;
+    save({ ...settings });
+  });
+  spectrum.addEventListener('change', () => {
+    settings.spectrum = spectrum.checked;
+    redraw(false);
+    save({ ...settings });
+  });
+  playOnStep.addEventListener('change', () => {
+    settings.playOnStep = playOnStep.checked;
     save({ ...settings });
   });
   document.getElementById('stft-form')!.addEventListener('submit', e => {

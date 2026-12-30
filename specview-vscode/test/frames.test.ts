@@ -1,3 +1,4 @@
+import { analyzeFrame } from '../src/webview/frameSpectrum';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaults, validSettings } from '../src/frameSettings';
@@ -69,4 +70,28 @@ test('changing the grid preserves spectra, changing the hop or window recalculat
   } finally {
     Object.assign(settings, defaults);
   }
+});
+
+test('frame FFT isolates adjacent tones and measures peak amplitude in dBFS', () => {
+  const rate = 16000;
+  const pcm = Float32Array.from({ length: 1280 }, (_, i) =>
+    (i < 640 ? 0.5 : 0.25) * Math.sin(2 * Math.PI * (i < 640 ? 1000 : 2000) * i / rate));
+  const a = analyzeFrame(pcm, rate, 0, 0.04)!;
+  const b = analyzeFrame(pcm, rate, 0.04, 0.08)!;
+  assert.equal(a.peak * a.binHz, 1000);
+  assert.equal(b.peak * b.binHz, 2000);
+  assert.ok(Math.abs(a.db[a.peak] + 6.0206) < 0.01);
+  assert.ok(Math.abs(b.db[b.peak] + 12.0412) < 0.01);
+  assert.ok(a.db[b.peak] < -90 && b.db[a.peak] < -90);
+});
+
+test('spectrum handles silence, sub-sample frames and the final sample', () => {
+  const pcm = new Float32Array(641);
+  pcm[640] = 0.5;
+  const silent = analyzeFrame(pcm, 16000, 0, 0.04)!;
+  assert.equal(silent.peak, -1);
+  assert.ok(silent.db.every(db => db === -Infinity));
+  const last = analyzeFrame(pcm, 16000, 0.04, pcm.length / 16000)!;
+  assert.ok(Math.abs(last.db[0] + 6.0206) < 0.01);
+  assert.equal(analyzeFrame(pcm, 16000, 0.00001, 0.00002), null);
 });

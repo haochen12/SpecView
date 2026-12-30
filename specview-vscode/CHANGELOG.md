@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5
+
+- Added a frame spectrum with a frequency cursor, peak level in dBFS and channel selection.
+- Turn off Play on step to browse frames silently while keeping F available for playback.
+
 ## 0.2.4
 
 - Added 40 ms frame previews, grid labels, optional selection snapping, and F / [ / ] shortcuts.

@@ -1,4 +1,4 @@
-import { validSettings } from './frameSettings';
+import { defaults, validSettings } from './frameSettings';
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { open as openFile } from 'node:fs/promises';
@@ -161,11 +161,12 @@ export class SpecViewEditorProvider implements vscode.CustomReadonlyEditorProvid
     if (message.type === 'saveFrameSettings') {
       const settings = message.settings;
       if (validSettings(settings)) {
-        const { frameMs, grid, snap, windowMs, hopMs } = settings;
-        await context.globalState.update('frameSettings', { frameMs, grid, snap, windowMs, hopMs });
+        const { frameMs, grid, snap, spectrum, playOnStep, windowMs, hopMs } = settings;
+        await context.globalState.update('frameSettings', { frameMs, grid, snap, spectrum, playOnStep, windowMs, hopMs });
       }
     } else if (message.type === 'ready') {
-      const settings = context.globalState.get('frameSettings');
+      // Panels opened after upgrading from 0.2.4 inherit the new switches.
+      const settings = { ...defaults, ...context.globalState.get<object>('frameSettings') };
       if (validSettings(settings)) void panel.webview.postMessage({ type: 'frameSettings', settings });
       if (claimFirstReady()) {
         session.ready = true;

@@ -1,3 +1,4 @@
+import { initSpectrum } from './frameSpectrum';
 import { currentFrame, drawFrameGrid, frameAt, frameRange, settings } from './frames';
 import type { Track, Group, DecodedItem, GroupResult, AnalysisSpan } from './types';
 import { SPEC_H, SPEC_H_DIFF, renderSpec, drawWaveform, getWaveformHeight, channelSpecHeight } from './spectrogram';
@@ -34,6 +35,7 @@ let timeDisp: HTMLElement;
 let framePrev: HTMLButtonElement;
 let framePlay: HTMLButtonElement;
 let frameNext: HTMLButtonElement;
+let showFrame: ReturnType<typeof initSpectrum>;
 let selectionHint: HTMLElement;
 let selectionButton: HTMLButtonElement;
 let playIcon: HTMLElement;
@@ -1334,10 +1336,10 @@ function buildMultiChannelBody(track: Track, h: number): HTMLElement {
     lblRow.querySelector('.ch-name')!.addEventListener('click', e => {
       e.stopPropagation();
       selectChannel(track, i);
+      setActive(track.id);
     });
     muteBtn.addEventListener('click', e => {
       e.stopPropagation();
-      selectChannel(track, i);
       if (track.mutedCh.has(i)) track.mutedCh.delete(i);
       else track.mutedCh.add(i);
       updateChannelListenUI(track);
@@ -1385,7 +1387,7 @@ function buildMultiChannelBody(track: Track, h: number): HTMLElement {
     addFreqLabels(specRow.querySelector('.freq-labels') as HTMLElement, track.nyquist);
     const loading = specRow.querySelector('.loading-overlay') as HTMLElement;
 
-    attachLaneInteractions(track, ch.canvas, ch.wrapper!, ch.waveformWrapper!);
+    attachLaneInteractions(track, ch.canvas, ch.wrapper!, ch.waveformWrapper!, i);
     loadings.push(loading);
   }
 
@@ -1466,7 +1468,8 @@ function attachLaneInteractions(
   track: Track,
   canvas: HTMLCanvasElement | null,
   wrapper: HTMLElement,
-  waveWrapper: HTMLElement
+  waveWrapper: HTMLElement,
+  channel?: number
 ): void {
   if (!canvas) return;
   const rectCanvas = (): DOMRect => canvas!.getBoundingClientRect();
@@ -1489,10 +1492,14 @@ function attachLaneInteractions(
   wrapper.addEventListener('wheel', wheelHandler, { passive: false });
   waveWrapper.addEventListener('wheel', wheelHandler, { passive: false });
 
+  const select = (time: number, range: Track['selection'] = null) => {
+    if (channel !== undefined) selectChannel(track, channel);
+    selectAndSeek(track, time, range);
+  };
   for (const lane of [wrapper, waveWrapper]) {
     bindTimeGesture(lane, track,
-      time => selectAndSeek(track, time),
-      range => selectAndSeek(track, range.start, range),
+      time => select(time),
+      range => select(range.start, range),
       range => {
         setTrackView(track, range.start, range.end);
         syncGroupZoom(track);
@@ -1616,7 +1623,7 @@ function flushTrackRedraws(): void {
       }
     }
   }
-  if (done.size) updatePlayheads();
+  if (done.size) { updatePlayheads(); updateTimeDisplay(); }
 }
 
 function applyZoom(track: Track, anchorRatio: number, factor: number): void {
@@ -1700,6 +1707,7 @@ export function zoomFit(): void {
     }
   }
   updatePlayheads();
+  updateTimeDisplay();
 }
 
 // ========== CARD NAVIGATION ==========
@@ -1784,7 +1792,7 @@ export function previewFrame(delta: number): void {
     syncGroupZoom(t);
     scheduleTrackRedraw(t);
   }
-  selectAndSeek(t, range.start, range);
+  selectAndSeek(t, range.start, range, delta === 0 || settings.playOnStep);
 }
 
 let spectrumRefresh = 0;
@@ -1807,8 +1815,8 @@ export function refreshFrames(spectrumChanged: boolean): void {
   spectrumRefresh = requestAnimationFrame(next);
 }
 
-function selectAndSeek(track: Track, time: number, range: Track['selection'] = null): void {
-  const play = range !== null || track.playing;
+function selectAndSeek(track: Track, time: number, range: Track['selection'] = null,
+                       play = range !== null || track.playing): void {
   stopAllSources();
   for (const sibling of getSiblings(track)) {
     setSelection(sibling, range);
@@ -1906,6 +1914,7 @@ export function updateTimeDisplay(): void {
   const t = getActive();
   const pos = t ? getPos(t) : 0;
   const index = t?.loaded ? currentFrame(t, pos) : 0;
+  showFrame(t, index);
   const label = '▶ Frame ' + index;
   if (framePlay.textContent !== label) framePlay.textContent = label;
   framePlay.disabled = !t?.loaded;
@@ -2660,6 +2669,10 @@ function makeWindowRecord(group: WindowGroup, elements: (HTMLElement | null)[]):
 
 function fixActiveTrack(): void {
   if (activeTrackId !== null && !tracks.some(t => t.id === activeTrackId)) activeTrackId = null;
+  if (activeTrackId === null) {
+    updateSelectionDisplay();
+    updateTimeDisplay();
+  }
 }
 
 function removeCardByEl(el: HTMLElement): void {
@@ -3114,6 +3127,11 @@ export function initUI(): void {
   framePrev = document.getElementById('frame-prev') as HTMLButtonElement;
   framePlay = document.getElementById('frame-play') as HTMLButtonElement;
   frameNext = document.getElementById('frame-next') as HTMLButtonElement;
+  showFrame = initSpectrum(channel => {
+    const track = getActive();
+    if (track) selectChannel(track, channel);
+    updateTimeDisplay();
+  });
   selectionHint = document.getElementById('selection-hint')!;
   selectionButton = document.getElementById('btn-selection') as HTMLButtonElement;
   selectionButton.addEventListener('click', clearSelection);
