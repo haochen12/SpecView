@@ -59,7 +59,7 @@ export function getWebviewHtml(
 
 <div class="frame-bar">
   <div class="frame-group">
-    <label>Frame <input id="frame-ms" type="number" required min="0.1" step="any" aria-label="Frame length in milliseconds"> ms</label>
+    <label title="Frame length for playback, grid and snapping">Frame <input id="frame-ms" type="number" required min="0.1" step="any" aria-label="Frame length in milliseconds"> ms</label>
     <label><input id="frame-grid" type="checkbox"> Grid</label>
     <label title="Align dragged selections to whole frames"><input id="frame-snap" type="checkbox"> Snap</label>
     <div class="frame-nav">
@@ -70,13 +70,13 @@ export function getWebviewHtml(
   </div>
   <form class="frame-group" id="stft-form">
     <strong>STFT</strong>
-    <label>Window <input id="window-ms" type="number" required min="1" max="200" step="any" aria-label="STFT window in milliseconds"> ms</label>
+    <label title="STFT window and hover duration. Press Enter or Apply to update both.">Window <input id="window-ms" type="number" required min="1" max="200" step="any" aria-label="STFT window in milliseconds"> ms</label>
     <label>Hop <input id="hop-ms" type="number" required min="0.1" max="200" step="any" aria-label="STFT hop in milliseconds"> ms</label>
     <button class="btn" type="submit">Apply</button>
     <button class="btn" id="frame-reset" type="button" title="Reset frame and STFT settings">Reset</button>
   </form>
   <div class="frame-group">
-    <label title="Hover over a spectrogram or waveform to inspect a frame"><input type="checkbox" id="show-spectrum" checked> Frame on hover</label>
+    <label title="Hover over a spectrogram or waveform to inspect the applied Window duration"><input type="checkbox" id="show-spectrum" checked> Frame on hover</label>
     <label title="Turn off to inspect frames without playing audio"><input type="checkbox" id="play-on-step" checked> Play on step</label>
   </div>
 </div>

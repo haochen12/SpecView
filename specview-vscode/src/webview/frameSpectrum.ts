@@ -103,6 +103,16 @@ export function popupPosition(x: number, y: number, w: number, h: number, vw: nu
   return { left: clamp(px, vw - w), top: clamp(py, vh - h) };
 }
 
+// Hover spans use the applied Window. Keep playback frame numbers meaningful
+// when the playback grid and preview windows have different durations.
+export function hoverWindow(seconds: number, duration: number) {
+  const { windowMs, frameMs } = settings;
+  const index = frameAt(seconds, duration, windowMs);
+  const { start, end } = frameRange(index, duration, windowMs);
+  const label = (windowMs === frameMs ? 'Frame ' : 'Window ') + index;
+  return { start, end, label };
+}
+
 interface Hover {
   lane: HTMLElement;
   track: Track;
@@ -142,14 +152,13 @@ export function initSpectrum() {
         span <= 0 || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return hide();
 
     const seconds = track.viewStart + span * (x - rect.left) / rect.width;
-    const index = frameAt(seconds, track.duration, settings.frameMs);
-    const { start, end } = frameRange(index, track.duration, settings.frameMs);
-    const nextKey = [track.id, channel, index, settings.frameMs].join('/');
+    const { start, end, label } = hoverWindow(seconds, track.duration);
+    const nextKey = [track.id, channel, start, end, label].join('/');
     if (key !== nextKey) {
       key = nextKey;
       name.textContent = track.name;
       channelLabel.textContent = track.isMulti ? 'Ch ' + (channel + 1) : '';
-      time.textContent = 'Frame ' + index + ' · ' + Number((start * 1000).toFixed(3)) + '–' + ms(end * 1000);
+      time.textContent = label + ' · ' + Number((start * 1000).toFixed(3)) + '–' + ms(end * 1000);
       const data = analyzeFrame(track.buffer.getChannelData(channel), track.buffer.sampleRate,
         start, end, track.nyquist);
       spectrum = data && renderFrame(data);

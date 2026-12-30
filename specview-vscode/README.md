@@ -57,18 +57,20 @@ Stereo and multichannel files (2–8 channels) are expanded into **one lane per 
 - **Frame** sets the preview length in milliseconds (default 40, minimum 0.1). Press Enter or leave the field to apply it. Frame 0 starts at the beginning of the recording. The final frame stops at the end of the file.
 - Click to seek, then press **F** to hear that frame. Use **[** and **]** to step back or forward and listen. The three frame buttons do the same.
 - **Grid** shows boundaries on the waveform and spectrogram. Zoom in to see frame numbers. **Snap** expands a dragged selection to whole frames. It starts off and does not affect Shift+drag zoom.
-- **STFT** controls the spectrogram independently. Set **Window** (1–200 ms, default 40) and **Hop** (0.1–200 ms, default 10), then choose **Apply**. Lengths round to samples at the decoded rate. Each Hann window is zero-padded to the next power of two.
+- **STFT** controls the spectrogram independently. Set **Window** (1–200 ms, default 40) and **Hop** (0.1–200 ms, default 10), then choose **Apply** or press Enter to update the full spectrogram and hover preview. Lengths round to samples at the decoded rate. Each Hann window is zero-padded to the next power of two.
 - VS Code remembers the settings for newly opened panels. **Reset** restores all frame and STFT defaults.
 
 ### Frame spectrogram
 
 Enable **Frame on hover** and move the pointer over a spectrogram or waveform to inspect the frame and channel under it. The preview follows the pointer and disappears when you leave the lane or start dragging. Hovering leaves playback, the active channel and the selection unchanged.
 
-A dashed outline marks the preview frame. The header shows its index and absolute time range. The plot shows time within the frame in ms and frequency in Hz. Brighter colors indicate stronger energy. The cursor shows the time offset and, on spectrogram lanes, the frequency.
+The dashed outline follows **Window** in consecutive intervals from the start of the audio. With **Window** at 20 ms and **Frame** at 40 ms, hovering at 25 ms shows 20–40 ms while **F** still previews 40 ms. If the two lengths differ, the header labels the index **Window**. **Hop** controls only the full spectrogram's step size.
+
+The header shows its index and absolute time range. The plot shows time within the frame in ms and frequency in Hz. Brighter colors indicate stronger energy. The cursor shows the time offset and, on spectrogram lanes, the frequency.
 
 Step through playback frames with **[** and **]** and press **F** to hear the frame at the playhead. Turn off **Play on step** to step silently.
 
-The default 40 ms frame uses an approximately 8 ms Hann window and a 0.5 ms hop, with zero padding beyond frame boundaries. Timing adapts to the frame length, including partial final frames. The preview supports up to 1,048,576 samples per frame. The toolbar STFT controls only affect the full spectrogram.
+The default 40 ms frame uses an approximately 8 ms Hann window and a 0.5 ms hop, with zero padding beyond frame boundaries. Timing adapts to the frame length, including partial final frames. The preview supports up to 1,048,576 samples per frame.
 
 ### Time Axis Zoom
 

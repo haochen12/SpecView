@@ -1,4 +1,4 @@
-import { analyzeFrame, popupPosition } from '../src/webview/frameSpectrum';
+import { analyzeFrame, hoverWindow, popupPosition } from '../src/webview/frameSpectrum';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaults, validSettings } from '../src/frameSettings';
@@ -114,5 +114,31 @@ test('hover preview flips at viewport edges and stays inside a narrow editor', (
       assert.equal(left, 6);
       assert.ok(top >= 6 && top + 230 <= 414);
     }
+  }
+});
+
+test('hover uses Window even at index zero and leaves the playback frame unchanged', () => {
+  const saved = { ...settings };
+  try {
+    Object.assign(settings, defaults);
+    const pcm = new Float32Array(1600);
+    pcm.fill(1, 320, 640);
+    for (const windowMs of [40, 20, 80]) {
+      settings.windowMs = windowMs;
+      const { start, end } = hoverWindow(.01, .1);
+      assert.equal(start, 0);
+      assert.equal(end, windowMs / 1000);
+      const data = analyzeFrame(pcm, 16000, start, end)!;
+      assert.equal(data.durationMs, windowMs);
+      assert.equal(data.columns.some(col => col.some(v => v > 0)), windowMs > 20);
+    }
+    settings.windowMs = 12.5;
+    settings.hopMs = 5;
+    assert.deepEqual(hoverWindow(.025, .1), { start: .025, end: .0375, label: 'Window 2' });
+    assert.deepEqual(hoverWindow(.099, .099), { start: .0875, end: .099, label: 'Window 7' });
+    assert.equal(currentFrame({ duration: .1 } as Track, .025), 0);
+    assert.equal(settings.frameMs, 40);
+  } finally {
+    Object.assign(settings, saved);
   }
 });

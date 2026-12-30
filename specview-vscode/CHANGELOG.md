@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+
+- Applying Window now updates the hover spectrogram, time range, cursor and dashed outline. Frame still controls playback, grid and snapping.
+
 ## 0.2.7
 
 - Replaced the bottom panel with a compact frame spectrogram on hover over waveforms and spectrograms.
